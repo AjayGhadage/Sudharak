@@ -2,7 +2,7 @@ import { verifyToken } from '../services/jwt.service.js';
 import { sendError } from '../utils/response.js';
 import { UserModel } from '../models/user.model.js';
 
-export const authenticateToken = (req, res, next) => {
+export const authenticateToken = async (req, res, next) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
@@ -15,7 +15,7 @@ export const authenticateToken = (req, res, next) => {
     return sendError(res, 'Invalid or expired token.', 403);
   }
 
-  const user = UserModel.findById(decoded.userId);
+  const user = await UserModel.findById(decoded.userId);
   if (!user) {
     return sendError(res, 'User associated with token no longer exists.', 404);
   }
@@ -24,14 +24,14 @@ export const authenticateToken = (req, res, next) => {
   next();
 };
 
-export const optionalAuth = (req, res, next) => {
+export const optionalAuth = async (req, res, next) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
   if (token) {
     const decoded = verifyToken(token);
     if (decoded) {
-      const user = UserModel.findById(decoded.userId);
+      const user = await UserModel.findById(decoded.userId);
       if (user) req.user = user;
     }
   }

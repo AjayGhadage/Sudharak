@@ -34,7 +34,7 @@ Write only the email body (no subject line). Keep it under 150 words. Profession
 
     const res = await groq.chat.completions.create({
         messages: [{ role: 'user', content: prompt }],
-        model: 'llama3-8b-8192',
+        model: 'llama-3.1-8b-instant',
         temperature: 0.3,
     });
     return res.choices[0]?.message?.content?.trim();
@@ -42,7 +42,7 @@ Write only the email body (no subject line). Keep it under 150 words. Profession
 
 export const checkAndEscalateIssues = async () => {
     try {
-        const issues = IssueModel.findAll();
+        const issues = await IssueModel.findAll();
         const now = new Date();
         const escalated = [];
 
@@ -57,7 +57,7 @@ export const checkAndEscalateIssues = async () => {
                 const emailDraft = await generateEscalationEmail(issue);
                 
                 // Mark as escalated in DB
-                IssueModel.update(issue.id, { escalated: true, escalated_at: now.toISOString() });
+                await IssueModel.update(issue.id, { escalated: true, escalated_at: now });
 
                 escalated.push({
                     issueId: issue.id,

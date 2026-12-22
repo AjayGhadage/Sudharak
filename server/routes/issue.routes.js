@@ -16,7 +16,7 @@ import { aiAnalysisLimiter } from '../middleware/rateLimit.middleware.js';
 
 const router = express.Router();
 
-router.post('/analyze', authenticateToken, aiAnalysisLimiter, upload.single('image'), analyzeIssue);
+router.post('/analyze', optionalAuth, aiAnalysisLimiter, upload.single('image'), analyzeIssue);
 router.post('/', authenticateToken, createIssue);
 router.get('/', optionalAuth, getIssues);
 router.get('/:id', optionalAuth, getIssueById);

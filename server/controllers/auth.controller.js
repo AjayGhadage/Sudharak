@@ -1,13 +1,22 @@
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { UserModel } from '../models/user.model.js';
 import { generateToken } from '../services/jwt.service.js';
+import { config } from '../config/env.js';
 import { sendSuccess, sendError } from '../utils/response.js';
+
+// Allowed roles for self-registration (never allow ADMIN / SECURE_ADMIN self-assignment)
+const ALLOWED_SIGNUP_ROLES = new Set(['CITIZEN', 'GOVERNMENT']);
+const sanitizeSignupRole = (role) => {
+  const normalized = (role || 'CITIZEN').toString().toUpperCase();
+  return ALLOWED_SIGNUP_ROLES.has(normalized) ? normalized : 'CITIZEN';
+};
 
 // In-memory OTP storage: email -> { otp, expiresAt, isVerified, resetToken }
 const otpStore = new Map();
 
-// Generate 6-digit OTP
-const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+// Generate cryptographically secure 6-digit OTP
+const generateOTP = () => crypto.randomInt(100000, 1000000).toString();
 
 // Password Strength Validator
 export const validatePasswordStrength = (password) => {
@@ -37,26 +46,22 @@ export const register = async (req, res) => {
       return sendError(res, passCheck.message, 400);
     }
 
-    const existingUser = UserModel.findByEmail(email);
+    const existingUser = await UserModel.findByEmail(email);
     if (existingUser) {
       return sendError(res, 'Email is already registered. Please login or reset your password.', 400);
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const password_hash = await bcrypt.hash(password, salt);
-
-    const newUser = UserModel.create({
+    const newUser = await UserModel.create({
       name,
       email,
-      password_hash,
-      role: role || 'CITIZEN',
-      auth_provider: 'LOCAL'
+      password,
+      role: sanitizeSignupRole(role)
     });
 
     const token = generateToken({ userId: newUser.id, email: newUser.email });
 
     return sendSuccess(res, 'User registered successfully', {
-      user: { id: newUser.id, name: newUser.name, email: newUser.email, avatar: newUser.profile_image, role: newUser.role },
+      user: { id: newUser.id, name: newUser.name, email: newUser.email, avatar: newUser.profile_pic, role: newUser.role },
       token
     }, 201);
   } catch (error) {
@@ -73,16 +78,12 @@ export const login = async (req, res) => {
       return sendError(res, 'Email and password are required', 400);
     }
 
-    const user = UserModel.findByEmail(email);
+    const user = await UserModel.findByEmail(email);
     if (!user) {
       return sendError(res, 'Invalid credentials or account does not exist', 401);
     }
 
-    if (user.auth_provider === 'GOOGLE' && !user.password_hash) {
-      return sendError(res, 'Please login with Google', 401);
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password_hash);
+    const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return sendError(res, 'Invalid credentials', 401);
     }
@@ -90,7 +91,7 @@ export const login = async (req, res) => {
     const token = generateToken({ userId: user.id, email: user.email });
 
     return sendSuccess(res, 'Login successful', {
-      user: { id: user.id, name: user.name, email: user.email, avatar: user.profile_image, role: user.role },
+      user: { id: user.id, name: user.name, email: user.email, avatar: user.profile_pic, role: user.role },
       token
     });
   } catch (error) {
@@ -101,38 +102,52 @@ export const login = async (req, res) => {
 
 export const googleOAuth = async (req, res) => {
   try {
-    const { googleId, email, name, picture } = req.body;
+    const { credential, role } = req.body;
 
-    if (!googleId || !email) {
-      return sendError(res, 'Google ID and email required', 400);
+    if (!credential) {
+      return sendError(res, 'Google ID token credential is required', 400);
     }
 
-    let user = UserModel.findByGoogleId(googleId) || UserModel.findByEmail(email);
+    // Verify Google ID token server-side with Google's tokeninfo endpoint
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+    );
+    if (!verifyRes.ok) {
+      return sendError(res, 'Invalid or expired Google credential', 401);
+    }
+
+    const payload = await verifyRes.json();
+    if (payload.email_verified !== 'true' || !payload.email || !payload.sub) {
+      return sendError(res, 'Google account email is not verified', 401);
+    }
+
+    if (config.googleClientId && !config.googleClientId.includes('mock') && payload.aud !== config.googleClientId) {
+      return sendError(res, 'Google token audience mismatch', 401);
+    }
+
+    const { sub: googleId, email, name, picture } = payload;
+
+    let user = await UserModel.findByEmail(email);
 
     if (!user) {
-      user = UserModel.create({
-        name,
+      const dummyPassword = crypto.randomBytes(32).toString('hex') + googleId;
+      user = await UserModel.create({
+        name: name || email.split('@')[0],
         email,
-        google_id: googleId,
-        profile_image: picture,
-        auth_provider: 'GOOGLE'
-      });
-    } else if (!user.google_id) {
-      user = UserModel.update(user.id, {
-        google_id: googleId,
-        auth_provider: 'LOCAL_AND_GOOGLE'
+        password: dummyPassword,
+        role: sanitizeSignupRole(role)
       });
     }
 
     const token = generateToken({ userId: user.id, email: user.email });
 
     return sendSuccess(res, 'Google login successful', {
-      user: { id: user.id, name: user.name, email: user.email, avatar: user.profile_image, role: user.role },
+      user: { id: user.id, name: user.name, email: user.email, avatar: user.profile_pic || picture, role: user.role },
       token
     });
   } catch (error) {
     console.error('Google Auth error:', error);
-    return sendError(res, 'Server error during Google auth');
+    return sendError(res, error.message || 'Server error during Google auth');
   }
 };
 
@@ -146,7 +161,7 @@ export const checkEmailExists = async (req, res) => {
       return sendError(res, 'Invalid email address format', 400);
     }
 
-    const user = UserModel.findByEmail(email);
+    const user = await UserModel.findByEmail(email);
     return sendSuccess(res, 'Email status retrieved', { exists: !!user, email });
   } catch (error) {
     return sendError(res, 'Failed to check email status');
@@ -163,7 +178,7 @@ export const forgotPassword = async (req, res) => {
       return sendError(res, 'Please enter a valid email address format', 400);
     }
 
-    const user = UserModel.findByEmail(email);
+    const user = await UserModel.findByEmail(email);
     if (!user) {
       return sendError(res, 'No registered user account found with this email', 404);
     }
@@ -173,11 +188,13 @@ export const forgotPassword = async (req, res) => {
 
     otpStore.set(email.toLowerCase(), { otp, expiresAt, isVerified: false });
 
-    console.log(`[OTP DEBUG] Sent OTP ${otp} to ${email}`);
+    if (config.nodeEnv !== 'production') {
+      console.log(`[OTP DEBUG] Sent OTP ${otp} to ${email}`);
+    }
 
     return sendSuccess(res, `OTP code generated and sent to ${email}`, {
       email,
-      otp, // Demo friendly for testing
+      ...(config.nodeEnv !== 'production' ? { otp } : {}),
       expiresInMinutes: 10
     });
   } catch (error) {
@@ -205,7 +222,7 @@ export const verifyOtp = async (req, res) => {
       return sendError(res, 'Invalid OTP pin. Please check and re-enter.', 400);
     }
 
-    const resetToken = Math.random().toString(36).substring(2) + Date.now().toString(36);
+    const resetToken = crypto.randomBytes(24).toString('hex');
     otpStore.set(email.toLowerCase(), { ...storedData, isVerified: true, resetToken });
 
     return sendSuccess(res, 'OTP verified successfully!', { resetToken, email });
@@ -222,7 +239,7 @@ export const resetPassword = async (req, res) => {
     }
 
     const storedData = otpStore.get(email.toLowerCase());
-    if (!storedData || !storedData.isVerified || (resetToken && storedData.resetToken !== resetToken)) {
+    if (!storedData || !storedData.isVerified || !resetToken || storedData.resetToken !== resetToken) {
       return sendError(res, 'Unauthorized or expired password reset session. Please verify OTP again.', 401);
     }
 
@@ -231,7 +248,7 @@ export const resetPassword = async (req, res) => {
       return sendError(res, passCheck.message, 400);
     }
 
-    const user = UserModel.findByEmail(email);
+    const user = await UserModel.findByEmail(email);
     if (!user) {
       return sendError(res, 'User account not found', 404);
     }
@@ -239,7 +256,11 @@ export const resetPassword = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const password_hash = await bcrypt.hash(newPassword, salt);
 
-    UserModel.update(user.id, { password_hash });
+    const { prisma } = await import('../config/prisma.js');
+    await prisma.user.update({
+        where: { id: user.id },
+        data: { password: password_hash }
+    });
 
     otpStore.delete(email.toLowerCase());
 
@@ -252,19 +273,18 @@ export const resetPassword = async (req, res) => {
 
 export const getMe = (req, res) => {
   try {
-    const user = req.user;
+    const user = req.user; // Appended by verifyToken middleware (already awaited previously)
     return sendSuccess(res, 'User profile retrieved', {
       id: user.id,
       name: user.name,
       email: user.email,
-      avatar: user.profile_image,
+      avatar: user.profile_pic,
       role: user.role,
       location: user.location,
-      karma: user.karma || 10,
+      karma: user.karma_score || 10,
       createdAt: user.created_at
     });
   } catch (error) {
     return sendError(res, 'Failed to fetch user profile');
   }
 };
-

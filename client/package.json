@@ -12,7 +12,6 @@
   "dependencies": {
     "@paypal/react-paypal-js": "^10.6.0",
     "canvas-confetti": "^1.9.4",
-    "dotenv": "^18.0.6",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",

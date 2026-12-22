@@ -9,6 +9,10 @@ export class DonationModel {
     return prisma.donation.findMany({ where: { issue_id: Number(issue_id) } });
   }
 
+  static async findByOrderId(order_id) {
+    return prisma.donation.findUnique({ where: { paypal_order_id: order_id } });
+  }
+
   static async create(data) {
     return prisma.donation.create({
       data: {

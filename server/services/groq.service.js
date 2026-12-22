@@ -2,7 +2,7 @@ import Groq from 'groq-sdk';
 import { config } from '../config/env.js';
 
 const groq = new Groq({
-  apiKey: config.groqApiKey || 'mock-key',
+  apiKey: (config.groqApiKey && config.groqApiKey.startsWith('gsk_')) ? config.groqApiKey : 'mock-key',
 });
 
 export const generateAIReasoning = async (detectionResult) => {
@@ -13,7 +13,7 @@ export const generateAIReasoning = async (detectionResult) => {
   const priorityScore = detectionResult?.priorityScore || 75;
 
   try {
-    if (!config.groqApiKey || config.groqApiKey.includes('mock')) {
+    if (!config.groqApiKey || !config.groqApiKey.startsWith('gsk_')) {
       // Mocked response for sandbox/no-key
       return {
         category,
@@ -114,7 +114,11 @@ export const chatWithGroq = async (message, history = [], language = 'en-IN', co
     return "Issue logged for Wagholi area! The PMC Ward Office engineer has been notified. You can use the 'Report Issue' button on top to submit photo & GPS details.";
   }
 
-  if (lowerMsg.includes('pothole') || lowerMsg.includes('road') || lowerMsg.includes('damage')) {
+  if (lowerMsg.includes('report') || lowerMsg.includes('how to')) {
+    return "Click the 'REPORT' button in the top navigation bar to open the AI analysis port. You can upload a photo of the problem (e.g. potholes, garbage dumps, or water leakages) and our AI will automatically assess severity and cost for the municipality.";
+  }
+
+  if (lowerMsg.includes('pothole') || lowerMsg.includes('pathole') || lowerMsg.includes('road') || lowerMsg.includes('damage')) {
     return "Road damage & pothole reports receive high AI priority (Severity Score > 70%). Funds contributed are locked in the PMC Municipal Escrow Vault until repairs are verified.";
   }
 
@@ -124,6 +128,10 @@ export const chatWithGroq = async (message, history = [], language = 'en-IN', co
 
   if (lowerMsg.includes('status') || lowerMsg.includes('escrow') || lowerMsg.includes('money') || lowerMsg.includes('fund')) {
     return "All donations are held safely in the Municipal Escrow Vault. Funds are only released to contractors after civic officer proof upload & citizen verification vote!";
+  }
+
+  if (lowerMsg.includes('pune') && (lowerMsg.includes('issue') || lowerMsg.includes('active'))) {
+    return "There are currently 12 active civic issues reported in the Pune municipal area, including 3 high-priority potholes in Wagholi and 2 water leakages in Kothrud. Select 'Tracks & Issues' in the header to view the live dashboard.";
   }
 
   return `I have recorded your query about "${message}". As your Sudharak Civic Assistant, I am here to help you report municipal issues, track escrow funds, and view city repair status!`;

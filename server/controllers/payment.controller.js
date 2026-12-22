@@ -6,22 +6,23 @@ import { sendSuccess, sendError } from '../utils/response.js';
 export const initiateDonation = async (req, res) => {
   try {
     const { issue_id, amount } = req.body;
+    const numericAmount = parseFloat(amount);
 
-    if (!issue_id || !amount || amount <= 0) {
-      return sendError(res, 'Valid issue ID and amount are required', 400);
+    if (!issue_id || isNaN(issue_id) || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      return sendError(res, 'Valid issue ID and positive amount are required', 400);
     }
 
-    const issue = IssueModel.findById(issue_id);
+    const issue = await IssueModel.findById(issue_id);
     if (!issue) {
       return sendError(res, 'Issue not found', 404);
     }
 
-    const order = await createOrder(parseFloat(amount));
+    const order = await createOrder(numericAmount);
 
-    const donation = DonationModel.create({
+    const donation = await DonationModel.create({
       issue_id,
       donor_id: req.user.id,
-      amount,
+      amount: numericAmount,
       paypal_order_id: order.id
     });
 
@@ -42,18 +43,21 @@ export const captureDonation = async (req, res) => {
 
     const capture = await capturePayment(order_id);
 
+    if (capture.status && capture.status !== 'COMPLETED') {
+      return sendError(res, `Payment capture not completed (status: ${capture.status})`, 400);
+    }
+
     // Find the donation associated with this order
-    const donations = DonationModel.findAll();
-    const donation = donations.find(d => d.paypal_order_id === order_id);
+    const donation = await DonationModel.findByOrderId(order_id);
 
     if (donation && donation.status === 'PENDING') {
-      DonationModel.updateStatus(donation.id, 'COMPLETED', capture.id);
-      IssueModel.addFunding(donation.issue_id, donation.amount);
+      await DonationModel.updateStatus(donation.id, 'COMPLETED', capture.id);
+      await IssueModel.addFunding(donation.issue_id, donation.amount);
     }
 
     return sendSuccess(res, 'Payment captured successfully', capture);
   } catch (error) {
     console.error('Capture donation error:', error);
-    return sendError(res, 'Server error while capturing payment');
+    return sendError(res, error.message || 'Server error while capturing payment');
   }
 };

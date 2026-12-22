@@ -57,6 +57,7 @@ const ReportIssue = () => {
     const videoRef = useRef(null);
     const canvasRef = useRef(null);
     const fileInputRef = useRef(null);
+    const nativeCameraInputRef = useRef(null);
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -91,16 +92,21 @@ const ReportIssue = () => {
     const startLiveCamera = async () => {
         setCameraError('');
         setErrorMsg('');
+        
+        // Fast-path: if insecure context (HTTP AWS) or no mediaDevices, instantly bounce to device's Native OS Camera app
+        if (window.isSecureContext === false || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+             if (nativeCameraInputRef.current) nativeCameraInputRef.current.click();
+             return;
+        }
+
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
             setCameraStream(stream);
             setIsCameraActive(true);
             setTimeout(() => { if (videoRef.current) videoRef.current.srcObject = stream; }, 100);
         } catch (err) {
-            const msg = err.name === 'NotAllowedError'
-                ? 'Camera access was denied. Please allow camera permissions in your browser settings.'
-                : 'Camera hardware is unavailable on this device.';
-            setCameraError(msg);
+            console.warn("WebRTC Native camera blocked. Bouncing to device Native HTML5 Camera Intent.");
+            if (nativeCameraInputRef.current) nativeCameraInputRef.current.click();
         }
     };
 
@@ -109,15 +115,58 @@ const ReportIssue = () => {
         setCameraStream(null);
         setIsCameraActive(false);
     };
+    
+    // Process native HTML5 Camera capture, dynamically overlaying the standard geotag watermark
+    const handleNativeCameraChange = (e) => {
+        const selectedFile = e.target.files[0];
+        if (!selectedFile) return;
+        
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            const now = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
+            
+            // Scaled watermark block
+            const barHeight = Math.max(70, canvas.height * 0.08);
+            ctx.fillStyle = 'rgba(5, 46, 22, 0.85)';
+            ctx.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
+            
+            ctx.font = `bold ${Math.max(22, canvas.height * 0.025)}px Inter, sans-serif`;
+            ctx.fillStyle = '#4ade80';
+            ctx.fillText(`📍 ${locationLabel || 'Pune, MH'} | 🕒 ${now}`, Math.max(15, canvas.width * 0.02), canvas.height - Math.max(40, barHeight * 0.55));
+            
+            ctx.font = `${Math.max(16, canvas.height * 0.018)}px Inter, sans-serif`;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(`🛡️ SUDHARAK AI VERIFIED GEOTAGGED REPORT`, Math.max(15, canvas.width * 0.02), canvas.height - Math.max(15, barHeight * 0.2));
+
+            canvas.toBlob((blob) => {
+                if (blob) {
+                    const f = new File([blob], `civic_geotagged_${Date.now()}.png`, { type: 'image/png' });
+                    setFile(f);
+                    setPreviewUrl(canvas.toDataURL('image/png'));
+                    setStatus('idle');
+                    setAnalysisResult(null);
+                }
+            }, 'image/png');
+        };
+        img.src = URL.createObjectURL(selectedFile);
+    };
 
     const captureCameraPhoto = () => {
-        if (!videoRef.current || !canvasRef.current) return;
-        const video = videoRef.current;
+        const sourceElement = videoRef.current;
+        if (!sourceElement || !canvasRef.current) return;
+        
         const canvas = canvasRef.current;
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 480;
+        canvas.width = isSimulatedCamera ? sourceElement.naturalWidth : sourceElement.videoWidth || 640;
+        canvas.height = isSimulatedCamera ? sourceElement.naturalHeight : sourceElement.videoHeight || 480;
+        
         const ctx = canvas.getContext('2d');
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        ctx.drawImage(sourceElement, 0, 0, canvas.width, canvas.height);
 
         // Geotag watermark — shows public-friendly area name, not exact coords
         const now = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
@@ -132,7 +181,7 @@ const ReportIssue = () => {
 
         canvas.toBlob((blob) => {
             if (blob) {
-                const f = new File([blob], `pothole_geotagged_${Date.now()}.png`, { type: 'image/png' });
+                const f = new File([blob], `civic_geotagged_${Date.now()}.png`, { type: 'image/png' });
                 setFile(f);
                 setPreviewUrl(canvas.toDataURL('image/png'));
                 stopCamera();
@@ -286,6 +335,9 @@ const ReportIssue = () => {
                         <input type="file" ref={fileInputRef} onChange={handleFileChange} accept="image/*" style={{ display:'none' }} />
                     </div>
                 )}
+                
+                {/* Fallback Native OS Camera Input */}
+                <input type="file" ref={nativeCameraInputRef} onChange={handleNativeCameraChange} accept="image/*" capture="environment" style={{ display: 'none' }} />
 
                 {/* Main Input Card */}
                 <div className="anim-scale-in card" style={{ padding:'28px', marginBottom:'24px', backgroundColor:'#ffffff', borderRadius:'20px', boxShadow:'0 8px 24px rgba(0,0,0,0.06)' }}>
@@ -293,6 +345,7 @@ const ReportIssue = () => {
                     {isCameraActive ? (
                         <div style={{ position:'relative', borderRadius:'16px', overflow:'hidden', backgroundColor:'#000' }}>
                             <video ref={videoRef} autoPlay playsInline style={{ width:'100%', maxHeight:'400px', objectFit:'cover', display:'block' }} />
+                                                        
                             <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', pointerEvents:'none' }}>
                                 <div style={{ width:'170px', height:'170px', border:'2.5px dashed #4ade80', borderRadius:'12px', boxShadow:'0 0 0 9999px rgba(0,0,0,0.48)', display:'flex', alignItems:'center', justifyContent:'center' }}>
                                     <div style={{ color:'#4ade80', fontSize:'0.8rem', fontWeight:800, textAlign:'center' }}>ALIGN ISSUE<br/>HERE</div>

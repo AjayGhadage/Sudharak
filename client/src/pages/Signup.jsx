@@ -31,7 +31,7 @@ const Signup = () => {
     useEffect(() => {
         if (window.google) {
             window.google.accounts.id.initialize({
-                client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID || 'mock-google-client-id.apps.googleusercontent.com',
+                client_id: '719988400407-0g85b1t03pe8ve4h13r0h2cqm956faim.apps.googleusercontent.com',
                 callback: handleGoogleResponse
             });
             window.google.accounts.id.renderButton(
@@ -43,18 +43,9 @@ const Signup = () => {
 
     const handleGoogleResponse = async (response) => {
         try {
-            const base64Url = response.credential.split('.')[1];
-            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-            const jsonPayload = decodeURIComponent(atob(base64).split('').map(c =>
-                '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
-            ).join(''));
-            
-            const payload = JSON.parse(jsonPayload);
             const success = await loginWithGoogle({
-                googleId: payload.sub,
-                email: payload.email,
-                name: payload.name,
-                picture: payload.picture
+                credential: response.credential,
+                role: formData.role
             });
             
             if (success) navigate('/community', { replace: true });

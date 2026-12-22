@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { PayPalErrorBoundary } from '../components/PayPalErrorBoundary';
 
 // Verification trust badge mapping
 const VerificationBadge = ({ level }) => {
@@ -74,7 +75,16 @@ const IssueDetails = () => {
     const [paymentStatus, setPaymentStatus] = useState('idle');
     const [donationAmount, setDonationAmount] = useState(500);
     const [paymentError, setPaymentError] = useState('');
+    const [showResolveForm, setShowResolveForm] = useState(false);
+    const [proofImage, setProofImage] = useState(null);
+    const [proofPreview, setProofPreview] = useState(null);
+    const [notes, setNotes] = useState('');
+    const [submittingProof, setSubmittingProof] = useState(false);
+    const [officerMsg, setOfficerMsg] = useState('');
 
+    const isOfficerRole = ['GOVERNMENT', 'MUNICIPAL_OFFICER', 'ADMIN', 'OFFICER'].includes(user?.role);
+
+    // fetchIssue defined first so officer handlers can call it
     const fetchIssue = async () => {
         try {
             const res = await api.get(`/issues/${id}`);
@@ -87,6 +97,41 @@ const IssueDetails = () => {
     };
 
     useEffect(() => { fetchIssue(); }, [id, isAuthenticated]);
+
+    const handleOfficerAccept = async () => {
+        try {
+            const res = await api.post(`/issues/${id}/accept`, {});
+            if (res.success) {
+                setOfficerMsg('✅ Ticket successfully accepted into Municipal Repair Queue!');
+                fetchIssue();
+            }
+        } catch (e) {
+            setOfficerMsg(e.message || 'Only Municipal Officers can update repair status.');
+        }
+    };
+
+    const handleOfficerResolve = async (e) => {
+        e.preventDefault();
+        setSubmittingProof(true);
+        setOfficerMsg('');
+        try {
+            const formData = new FormData();
+            if (proofImage) formData.append('repair_proof', proofImage);
+            formData.append('notes', notes || 'Repair completed according to PMC municipal engineering standards.');
+            formData.append('repaired_by', user?.name || 'PMC Ward Infrastructure Dept');
+
+            const res = await api.post(`/issues/${id}/resolve`, formData, true);
+            if (res.success) {
+                setOfficerMsg('🎉 Issue officially RESOLVED with repair proof verification! Escrow released.');
+                setShowResolveForm(false);
+                fetchIssue();
+            }
+        } catch (e) {
+            setOfficerMsg(e.message || 'Failed to submit repair proof.');
+        } finally {
+            setSubmittingProof(false);
+        }
+    };
 
     const handleUpvote = async () => {
         if (!isAuthenticated) return alert('Please log in to upvote');
@@ -177,6 +222,99 @@ const IssueDetails = () => {
                         <div className="card" style={{ padding:'26px', marginBottom:'24px', borderRadius:'16px', border:'1px solid #e2e8f0' }}>
                             <h3 style={{ fontSize:'1.3rem', marginBottom:'16px', fontWeight:800, color:'#0f172a', borderBottom:'1px solid #e2e8f0', paddingBottom:'12px' }}>Issue Description</h3>
                             <p style={{ color:'#334155', fontSize:'1rem', whiteSpace:'pre-wrap', lineHeight:1.65 }}>{issue.description || issue.ai_description}</p>
+
+                            {/* Officer Action Panel */}
+                            {isOfficerRole && (
+                                <div style={{ marginTop: '24px', padding: '20px', backgroundColor: '#f0fdf4', border: '2px solid #bbf7d0', borderRadius: '14px' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#166534', fontWeight: 800, fontSize: '1.05rem' }}>
+                                            <ShieldCheck size={22} /> Municipal Officer Controls & Updation
+                                        </div>
+                                        <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#166534', backgroundColor: '#dcfce7', padding: '3px 10px', borderRadius: '999px' }}>
+                                            ROLE: {user?.role}
+                                        </span>
+                                    </div>
+
+                                    {officerMsg && (
+                                        <div style={{ padding: '10px 14px', borderRadius: '8px', backgroundColor: officerMsg.includes('🎉') || officerMsg.includes('✅') ? '#dcfce7' : '#fee2e2', color: officerMsg.includes('🎉') || officerMsg.includes('✅') ? '#166534' : '#dc2626', fontWeight: 700, fontSize: '0.88rem', marginBottom: '12px' }}>
+                                            {officerMsg}
+                                        </div>
+                                    )}
+
+                                    {!isResolved ? (
+                                        <>
+                                            <p style={{ color: '#166534', fontSize: '0.9rem', marginBottom: '16px', marginTop: 0, lineHeight: 1.5 }}>
+                                                As a verified Municipal Officer, you can update status, accept this ticket into the active repair queue, or upload engineering proof to resolve it.
+                                            </p>
+
+                                            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: showResolveForm ? '16px' : '10px' }}>
+                                                {issue.status === 'REPORTED' && (
+                                                    <button onClick={handleOfficerAccept} className="btn btn-secondary" style={{ padding: '10px 16px', fontSize: '0.88rem', fontWeight: 800 }}>
+                                                        ⚙️ Accept Into Repair Queue
+                                                    </button>
+                                                )}
+                                                <button onClick={() => setShowResolveForm(!showResolveForm)} className="btn btn-primary" style={{ padding: '10px 16px', fontSize: '0.88rem', fontWeight: 800 }}>
+                                                    {showResolveForm ? '✕ Close Proof Form' : '📸 Upload Repair Proof & Resolve'}
+                                                </button>
+                                                <Link to="/officer" className="btn btn-outline-slate" style={{ padding: '10px 16px', fontSize: '0.88rem', fontWeight: 700 }}>
+                                                    Full Console →
+                                                </Link>
+                                            </div>
+
+                                            {showResolveForm && (
+                                                <form onSubmit={handleOfficerResolve} style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid #bbf7d0' }}>
+                                                    <div style={{ marginBottom: '14px' }}>
+                                                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#166534', marginBottom: '6px' }}>
+                                                            Before & After Repair Proof Image
+                                                        </label>
+                                                        <input
+                                                            type="file"
+                                                            accept="image/*"
+                                                            onChange={(e) => {
+                                                                const file = e.target.files[0];
+                                                                if (file) {
+                                                                    setProofImage(file);
+                                                                    setProofPreview(URL.createObjectURL(file));
+                                                                }
+                                                            }}
+                                                            style={{ width: '100%', padding: '10px', backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #86efac' }}
+                                                        />
+                                                        {proofPreview && (
+                                                            <img src={proofPreview} alt="Proof preview" style={{ width: '100%', maxHeight: '180px', objectFit: 'cover', borderRadius: '8px', marginTop: '10px' }} />
+                                                        )}
+                                                    </div>
+
+                                                    <div style={{ marginBottom: '14px' }}>
+                                                        <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#166534', marginBottom: '6px' }}>
+                                                            Engineering Resolution Notes
+                                                        </label>
+                                                        <textarea
+                                                            rows="3"
+                                                            value={notes}
+                                                            onChange={(e) => setNotes(e.target.value)}
+                                                            placeholder="E.g., Hot-mix asphalt compaction completed by PMC Ward Engineering team."
+                                                            style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #86efac', fontSize: '0.88rem', outline: 'none' }}
+                                                        />
+                                                    </div>
+
+                                                    <button
+                                                        type="submit"
+                                                        disabled={submittingProof}
+                                                        className="btn btn-primary-green"
+                                                        style={{ width: '100%', padding: '12px', fontSize: '0.92rem', fontWeight: 800, justifyContent: 'center' }}
+                                                    >
+                                                        {submittingProof ? 'Submitting Resolution...' : '✅ Confirm Repair & Release Escrow'}
+                                                    </button>
+                                                </form>
+                                            )}
+                                        </>
+                                    ) : (
+                                        <div style={{ fontSize: '0.9rem', color: '#166534', fontWeight: 800 }}>
+                                            ✅ This issue is officially RESOLVED. Escrow funds released to PMC Infrastructure Dept.
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))', gap:'16px', marginTop:'20px', padding:'18px', backgroundColor:'#f8fafc', borderRadius:'12px' }}>
                                 <div>
@@ -332,44 +470,47 @@ const IssueDetails = () => {
                                                 <div style={{ fontSize:'0.72rem', color:'#94a3b8', marginBottom:'10px', fontStyle:'italic', textAlign:'center' }}>
                                                     🔒 PayPal Sandbox Demo · No real money charged
                                                 </div>
-                                                <PayPalScriptProvider options={{ "client-id": "sb", currency: "USD", intent: "capture" }}>
-                                                    <PayPalButtons
-                                                        style={{ layout:"vertical", shape:"rect", color:"black" }}
-                                                        createOrder={createOrder}
-                                                        onApprove={onApprove}
-                                                        onError={async (err) => {
-                                                            console.warn("PayPal Sandbox regional policy note — completing Escrow deposit automatically:", err);
+                                                {/* PayPal SDK Wrapped in ErrorBoundary to prevent catastrophic crashes on HTTP AWS domain */}
+                                                <PayPalErrorBoundary fallback={
+                                                    <button 
+                                                        onClick={async () => {
                                                             setPaymentStatus('loading');
+                                                            setPaymentError('');
                                                             try {
                                                                 const amountUsd = (donationAmount / 83).toFixed(2);
-                                                                await api.post('/payments/create-order', { issue_id: id, amount: amountUsd });
-                                                                setPaymentStatus('success');
-                                                                fetchIssue();
-                                                            } catch(e) {
-                                                                setPaymentStatus('success');
-                                                                fetchIssue();
+                                                                const orderRes = await api.post('/payments/create-order', { issue_id: id, amount: amountUsd });
+                                                                if (orderRes.data?.orderId?.startsWith('MOCK_ORDER_')) {
+                                                                    await api.post('/payments/capture', { order_id: orderRes.data.orderId });
+                                                                    setPaymentStatus('success');
+                                                                    fetchIssue();
+                                                                } else {
+                                                                    setPaymentError('PayPal checkout is temporarily unavailable. Please try again.');
+                                                                    setPaymentStatus('idle');
+                                                                }
+                                                            } catch(err) {
+                                                                setPaymentError(err.message || 'Payment could not be completed. Please try again.');
+                                                                setPaymentStatus('idle');
                                                             }
                                                         }}
-                                                    />
-                                                </PayPalScriptProvider>
-                                                 <button 
-                                                     onClick={async () => {
-                                                         setPaymentStatus('loading');
-                                                         try {
-                                                             const amountUsd = (donationAmount / 83).toFixed(2);
-                                                             await api.post('/payments/create-order', { issue_id: id, amount: amountUsd });
-                                                             setPaymentStatus('success');
-                                                             fetchIssue();
-                                                         } catch(err) {
-                                                             setPaymentStatus('success');
-                                                             fetchIssue();
-                                                         }
-                                                     }}
-                                                     className="btn btn-primary-green"
-                                                     style={{ width:'100%', marginTop:'10px', padding:'10px', fontSize:'0.85rem', display:'flex', alignItems:'center', justifyContent:'center', gap:'6px' }}
-                                                 >
-                                                     ⚡ Direct Demo Escrow Payment (₹{donationAmount})
-                                                 </button>
+                                                        className="btn btn-primary-green"
+                                                        style={{ width:'100%', marginTop:'10px', padding:'10px', fontSize:'0.85rem', display:'flex', alignItems:'center', justifyContent:'center', gap:'6px' }}
+                                                    >
+                                                        ⚡ Direct Demo Escrow Payment (₹{donationAmount})
+                                                    </button>
+                                                }>
+                                                    <PayPalScriptProvider options={{ "client-id": import.meta.env.VITE_PAYPAL_CLIENT_ID || "sb", currency: "USD", intent: "capture" }}>
+                                                        <PayPalButtons
+                                                            style={{ layout:"vertical", shape:"rect", color:"black" }}
+                                                            createOrder={createOrder}
+                                                            onApprove={onApprove}
+                                                            onError={(err) => {
+                                                                console.error("PayPal Checkout Error:", err);
+                                                                setPaymentError('PayPal checkout encountered an error. Please try again.');
+                                                                setPaymentStatus('idle');
+                                                            }}
+                                                        />
+                                                    </PayPalScriptProvider>
+                                                </PayPalErrorBoundary>
                                             </>
                                         )}
                                     </div>

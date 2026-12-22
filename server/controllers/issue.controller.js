@@ -47,7 +47,7 @@ export const analyzeIssue = async (req, res) => {
     };
 
     // Duplicate Check
-    const allIssues = IssueModel.findAll();
+    const allIssues = await IssueModel.findAll();
     const category = aiAnalysis.category || mlResult.data.detection.category || 'POTHOLE';
 
     const existingIssue = allIssues.find(issue => 
@@ -93,7 +93,7 @@ export const createIssue = async (req, res) => {
       return sendError(res, 'Title, category, and image_url are required', 400);
     }
     
-    const newIssue = IssueModel.create(issueData);
+    const newIssue = await IssueModel.create(issueData);
     return sendSuccess(res, 'Issue created successfully', newIssue, 201);
   } catch (error) {
     console.error('Create issue error:', error);
@@ -104,18 +104,21 @@ export const createIssue = async (req, res) => {
 export const reopenIssue = async (req, res) => {
   try {
     const { id } = req.params;
-    const issue = IssueModel.findById(id);
+    if (isNaN(id)) return sendError(res, 'Invalid issue ID format', 400);
+    const issue = await IssueModel.findById(id);
     if (!issue) return sendError(res, 'Issue not found', 404);
 
-    const updated = IssueModel.update(id, {
+    const updated = await IssueModel.update(id, {
       status: 'REPORTED',
       priority_score: Math.min(100, (issue.priority_score || 70) + 15),
-      recurring: true,
       upvotes: (issue.upvotes || 0) + 1,
       ai_description: `${issue.ai_description || ''} [RECURRENCE REPORTED BY CITIZEN on ${new Date().toLocaleDateString()}]`
     });
 
-    return sendSuccess(res, 'Issue successfully re-opened and flagged as recurring hazard', updated);
+    return sendSuccess(res, 'Issue successfully re-opened and flagged as recurring hazard', {
+      ...updated,
+      recurring: true
+    });
   } catch (error) {
     console.error('Reopen issue error:', error);
     return sendError(res, 'Server error while reopening issue');
@@ -125,15 +128,16 @@ export const reopenIssue = async (req, res) => {
 export const acceptIssueByOfficer = async (req, res) => {
   try {
     const { id } = req.params;
-    const issue = IssueModel.findById(id);
+    if (isNaN(id)) return sendError(res, 'Invalid issue ID format', 400);
+    const issue = await IssueModel.findById(id);
     if (!issue) return sendError(res, 'Issue not found', 404);
 
     // Municipal Officers, Admins, and Government accounts can accept issues
-    if (!['MUNICIPAL_OFFICER', 'ADMIN', 'GOVERNMENT'].includes(req.user.role)) {
+    if (!['MUNICIPAL_OFFICER', 'ADMIN', 'GOVERNMENT', 'OFFICER'].includes(req.user.role)) {
       return sendError(res, 'Only Municipal Officers can update repair status', 403);
     }
 
-    const updated = IssueModel.update(id, {
+    const updated = await IssueModel.update(id, {
       status: 'IN_PROGRESS',
       repaired_by: req.user.name || 'PMC Ward Infrastructure Engineer',
       verification_level: 'OFFICIALLY_VERIFIED'
@@ -148,10 +152,11 @@ export const acceptIssueByOfficer = async (req, res) => {
 export const resolveIssueWithProof = async (req, res) => {
   try {
     const { id } = req.params;
-    const issue = IssueModel.findById(id);
+    if (isNaN(id)) return sendError(res, 'Invalid issue ID format', 400);
+    const issue = await IssueModel.findById(id);
     if (!issue) return sendError(res, 'Issue not found', 404);
 
-    if (!['MUNICIPAL_OFFICER', 'ADMIN', 'GOVERNMENT'].includes(req.user.role)) {
+    if (!['MUNICIPAL_OFFICER', 'ADMIN', 'GOVERNMENT', 'OFFICER'].includes(req.user.role)) {
       return sendError(res, 'Only Municipal Officers can upload repair proof & resolve issues', 403);
     }
 
@@ -162,7 +167,7 @@ export const resolveIssueWithProof = async (req, res) => {
       proofImageUrl = req.body.repair_proof_image;
     }
 
-    const resolvedIssue = IssueModel.resolveWithProof(id, {
+    const resolvedIssue = await IssueModel.resolveWithProof(id, {
       repair_proof_image: proofImageUrl,
       repair_proof_notes: req.body.notes || 'Repair completed according to PMC engineering standards.',
       repaired_by: req.user.name || 'PMC Municipal Contractor'
@@ -175,63 +180,100 @@ export const resolveIssueWithProof = async (req, res) => {
   }
 };
 
-export const getIssues = (req, res) => {
+export const getIssues = async (req, res) => {
   try {
-    const issues = IssueModel.findAll();
-    return sendSuccess(res, 'Issues retrieved successfully', issues.sort((a, b) => b.id - a.id));
+    const issues = await IssueModel.findAll();
+    const enriched = issues
+      .map(i => ({ ...i, recurring: Boolean(i.ai_description?.includes('[RECURRENCE REPORTED')) }))
+      .sort((a, b) => b.id - a.id);
+    return sendSuccess(res, 'Issues retrieved successfully', enriched);
   } catch (error) {
     return sendError(res, 'Server error while fetching issues');
   }
 };
 
-export const getIssueById = (req, res) => {
+export const getIssueById = async (req, res) => {
   try {
     const { id } = req.params;
-    const issue = IssueModel.findById(id);
+
+    if (typeof id === 'string' && id.startsWith('demo-')) {
+      return sendSuccess(res, 'Mock issue retrieved', {
+        id,
+        title: "Severe Pothole on Main Road",
+        description: "Deep pothole causing traffic hazards",
+        category: "POTHOLE",
+        severity: "HIGH",
+        status: "REPORTED",
+        location: "Pune Central",
+        verification_level: "AI_VERIFIED",
+        image_url: "https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?auto=format&fit=crop&q=80",
+        funding_goal: 15000,
+        funding_raised: 5500,
+        user: { name: "Anand Patil", profile_pic: null },
+        timeline_events: [{ title: 'Report Logged', status: 'done', desc: 'Citizen report submitted' }],
+        comments: [],
+        hasUpvoted: false
+      });
+    }
+
+    if (isNaN(id)) return sendError(res, 'Invalid issue ID format', 400);
+    const issue = await IssueModel.findById(id);
     if (!issue) return sendError(res, 'Issue not found', 404);
 
-    const comments = CommentModel.findByIssueId(id);
+    const comments = await CommentModel.findByIssueId(id);
     
     let hasUpvoted = false;
     if (req.user) {
-      const upvote = UpvoteModel.find(id, req.user.id);
-      if (upvote) hasUpvoted = true;
+      hasUpvoted = await UpvoteModel.hasUserUpvoted(id, req.user.id);
     }
 
     return sendSuccess(res, 'Issue retrieved successfully', {
       ...issue,
+      recurring: Boolean(issue.ai_description?.includes('[RECURRENCE REPORTED')),
       comments,
       hasUpvoted
     });
   } catch (error) {
+    console.error('Fetch issue error:', error);
     return sendError(res, 'Server error while fetching issue');
   }
 };
 
-export const toggleUpvote = (req, res) => {
+export const toggleUpvote = async (req, res) => {
   try {
     const { id } = req.params;
-    const issue = IssueModel.findById(id);
+    if (isNaN(id)) return sendError(res, 'Invalid issue ID format', 400);
+    const issue = await IssueModel.findById(id);
     if (!issue) return sendError(res, 'Issue not found', 404);
 
-    const result = UpvoteModel.toggle(id, req.user.id);
-    return sendSuccess(res, result.isUpvoted ? 'Upvoted' : 'Upvote removed', result);
+    const isUpvoted = await UpvoteModel.hasUserUpvoted(id, req.user.id);
+    if (isUpvoted) {
+      await UpvoteModel.removeUpvote(id, req.user.id);
+      await IssueModel.update(id, { upvotes: Math.max(0, (issue.upvotes || 0) - 1) });
+      return sendSuccess(res, 'Upvote removed', { isUpvoted: false });
+    } else {
+      await UpvoteModel.addUpvote(id, req.user.id);
+      await IssueModel.update(id, { upvotes: (issue.upvotes || 0) + 1 });
+      return sendSuccess(res, 'Upvoted', { isUpvoted: true });
+    }
   } catch (error) {
+    console.error('Toggle upvote error:', error);
     return sendError(res, 'Server error while upvoting');
   }
 };
 
-export const addComment = (req, res) => {
+export const addComment = async (req, res) => {
   try {
     const { id } = req.params;
     const { content } = req.body;
     if (!content) return sendError(res, 'Comment content is required', 400);
+    if (isNaN(id)) return sendError(res, 'Invalid issue ID format', 400);
 
-    const issue = IssueModel.findById(id);
+    const issue = await IssueModel.findById(id);
     if (!issue) return sendError(res, 'Issue not found', 404);
 
-    const newComment = CommentModel.create({
-      issue_id: id,
+    const newComment = await CommentModel.create({
+      issue_id: parseInt(id),
       user_id: req.user.id,
       content
     });
@@ -239,7 +281,7 @@ export const addComment = (req, res) => {
     return sendSuccess(res, 'Comment added', {
       ...newComment,
       user_name: req.user.name,
-      user_avatar: req.user.profile_image
+      user_avatar: req.user.profile_pic
     }, 201);
   } catch (error) {
     return sendError(res, 'Server error while commenting');

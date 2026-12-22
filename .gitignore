@@ -41,6 +41,9 @@ prod.env
 remote-env.txt
 sudharak-aws-info.txt
 setup-https.sh
+aws-deploy.ps1
+deploy-amplify.ps1
+client/amplify-build.zip
 
 # ── Editor ────────────────────────────────────────────────────
 .vscode/*

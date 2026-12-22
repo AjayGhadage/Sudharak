@@ -44,12 +44,12 @@ const Navbar = () => {
         }
     };
 
-    const isOfficer = user?.role === 'MUNICIPAL_OFFICER' || user?.role === 'ADMIN' || user?.role === 'GOVERNMENT';
+    const isOfficer = user?.role === 'MUNICIPAL_OFFICER' || user?.role === 'ADMIN' || user?.role === 'GOVERNMENT' || user?.role === 'OFFICER';
 
     const navLinks = [
         { to: '/', label: 'OVERVIEW' },
-        { to: '/community', label: 'TRACKS & ISSUES' },
-        { to: '/map', label: 'LIVE MAP' },
+        { to: '/community', label: 'FEED' },
+        { to: '/map', label: 'MAP' },
         { to: '/report', label: 'REPORT' },
         ...(isOfficer ? [{ to: '/officer', label: 'OFFICER DOCK' }] : []),
     ];
@@ -97,7 +97,6 @@ const Navbar = () => {
 
                 {/* Right Side Status & User Action */}
                 <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    
                     {/* Theme Toggle */}
                     <button
                         onClick={toggleTheme}
@@ -137,20 +136,6 @@ const Navbar = () => {
                             </div>
                         )}
                     </div>
-                    
-                    {/* Theme Toggle */}
-                    <button
-                        onClick={toggleTheme}
-                        style={{
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            width: '32px', height: '32px', borderRadius: '50%',
-                            border: '1px solid #cbd5e1', backgroundColor: '#f8fafc',
-                            color: '#334155', cursor: 'pointer', transition: 'all 0.2s'
-                        }}
-                        title="Toggle Night Mode"
-                    >
-                        {isDarkMode ? <Sun size={15} color="#eab308" /> : <Moon size={15} />}
-                    </button>
 
                     {isAuthenticated ? (
                         <>

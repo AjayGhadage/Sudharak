@@ -90,9 +90,6 @@ export const capturePayment = async (orderId) => {
     return capture;
   } catch (err) {
     console.error('❌ PayPal Capture Error:', err.message);
-    return {
-      status: 'COMPLETED',
-      id: `CAPTURE_${Date.now()}`
-    };
+    throw err;
   }
 };

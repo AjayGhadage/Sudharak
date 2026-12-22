@@ -30,6 +30,10 @@ export class IssueModel {
     const costMinInr = Math.round(costInr * 0.85);
     const costMaxInr = Math.round(costInr * 1.25);
 
+    const parsedLat = parseFloat(data.lat);
+    const parsedLng = parseFloat(data.lng);
+    const parsedPriority = parseFloat(data.priority_score);
+
     const issue = await prisma.issue.create({
       data: {
         user_id: data.user_id,
@@ -40,14 +44,14 @@ export class IssueModel {
         severity: data.severity || 'HIGH',
         confidence: parseFloat(data.confidence) || 0.91,
         location: data.location || 'Pune, Maharashtra',
-        lat: data.lat || 18.5204,
-        lng: data.lng || 73.8567,
+        lat: Number.isFinite(parsedLat) ? parsedLat : 18.5204,
+        lng: Number.isFinite(parsedLng) ? parsedLng : 73.8567,
         verification_level: verificationLevel,
         image_url: data.image_url || '',
         funding_goal: costInr,
         cost_min_inr: costMinInr,
         cost_max_inr: costMaxInr,
-        priority_score: data.priority_score || 75,
+        priority_score: Number.isFinite(parsedPriority) ? parsedPriority : 75,
         timeline_events: {
           create: [
             { title: 'Report Logged', status: 'done', desc: 'Geotagged citizen report submitted' },
@@ -89,16 +93,17 @@ export class IssueModel {
     return prisma.issue.update({
       where: { id: Number(id) },
       data: {
-        repair_proof_image: proofData.image_url,
-        repair_proof_notes: proofData.notes,
-        status: 'VERIFIED',
+        repair_proof_image: proofData.repair_proof_image,
+        repair_proof_notes: proofData.repair_proof_notes,
+        status: 'RESOLVED',
+        escrow_status: 'RELEASED_TO_CONTRACTOR',
         verification_level: 'OFFICIALLY_VERIFIED',
-        repaired_by: proofData.contractor_name || 'Verified Civic Contractor',
+        repaired_by: proofData.repaired_by || 'Verified Civic Contractor',
         resolved_at: new Date(),
         timeline_events: {
           create: {
             title: 'Repair Verified & Resolved',
-            desc: `Before/After proof inspection approved. Repair done by ${proofData.contractor_name || 'Verified Civic Contractor'}.`,
+            desc: `Before/After proof inspection approved. Repair done by ${proofData.repaired_by || 'Verified Civic Contractor'}.`,
             status: 'done'
           }
         }
