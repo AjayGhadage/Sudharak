@@ -119,13 +119,14 @@ const generateFallback = async (filePath = '') => {
   try {
     if (config.groqApiKey && config.groqApiKey.startsWith('gsk_')) {
       const base64Image = fs.readFileSync(filePath, { encoding: 'base64' });
+      const lowerExt = (filePath || '').toLowerCase();
+      const mimeType = lowerExt.endsWith('.png') ? 'image/png' : lowerExt.endsWith('.webp') ? 'image/webp' : lowerExt.endsWith('.gif') ? 'image/gif' : 'image/jpeg';
 
       // List of candidate Vision models on Groq
       const visionModels = [
+        'qwen/qwen3.8-27b',
         'llama-3.2-11b-vision-instruct',
-        'llama-3.2-90b-vision-preview',
-        'meta-llama/llama-3.2-11b-vision-instruct',
-        'llama-3.2-11b-vision-preview'
+        'llama-3.2-90b-vision-preview'
       ];
 
       for (const modelName of visionModels) {
@@ -142,13 +143,13 @@ const generateFallback = async (filePath = '') => {
                   },
                   {
                     type: 'image_url',
-                    image_url: { url: `data:image/jpeg;base64,${base64Image}` }
+                    image_url: { url: `data:${mimeType};base64,${base64Image}` }
                   }
                 ]
               }
             ],
             temperature: 0.1,
-            max_tokens: 15
+            max_tokens: 30
           });
 
           const rawText = completion.choices[0]?.message?.content?.trim()?.toUpperCase() || '';

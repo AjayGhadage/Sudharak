@@ -34,7 +34,7 @@ Write only the email body (no subject line). Keep it under 150 words. Profession
 
     const res = await groq.chat.completions.create({
         messages: [{ role: 'user', content: prompt }],
-        model: 'llama-3.1-8b-instant',
+        model: 'openai/gpt-oss-20b',
         temperature: 0.3,
     });
     return res.choices[0]?.message?.content?.trim();

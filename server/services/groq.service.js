@@ -48,7 +48,7 @@ Valid JSON ONLY. No markdown formatting blocks like \`\`\`json.
 
     const chatCompletion = await groq.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
-      model: 'llama-3.1-8b-instant',
+      model: 'openai/gpt-oss-20b',
       temperature: 0.1,
     });
     
@@ -93,9 +93,9 @@ export const chatWithGroq = async (message, history = [], language = 'en-IN', co
 
       const chatCompletion = await groq.chat.completions.create({
         messages,
-        model: 'llama-3.1-8b-instant',
+        model: 'openai/gpt-oss-20b',
         temperature: 0.5,
-        max_tokens: 300,
+        max_tokens: 500,
       });
       
       const reply = chatCompletion.choices[0]?.message?.content;
